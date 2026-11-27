@@ -13,6 +13,15 @@
   pointer-events: none;
 }
 
+/* MAKE.md can redraw the native tab icon independently. Keep its contents intact. */
+.workspace-tab-header-inner:has(.note-stickers-tab-icon) > .workspace-tab-header-inner-icon {
+  display: none !important;
+}
+
+.mk-path-tree .mk-tree-item > .mk-path-icon > button {
+  overflow: hidden;
+}
+
 .note-stickers-link-icon {
   cursor: pointer;
   pointer-events: auto;

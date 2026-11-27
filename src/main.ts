@@ -3,19 +3,25 @@ import { StickerPickerModal } from "./picker";
 import { DEFAULT_SETTINGS, NoteStickersSettings, NoteStickersSettingTab } from "./settings";
 import { getFileSticker, renderSticker, resolveInternalLink } from "./sticker";
 import { buildStickerExtension, stickersRefreshEffect } from "./livePreview";
-import { getMakePathSticker, getMakePropertyName } from "./make";
+import { getMakeImageSource, getMakePathSticker, getMakePropertyName } from "./make";
 
 export default class NoteStickersPlugin extends Plugin {
   settings: NoteStickersSettings;
   private domObserver: MutationObserver | null = null;
   private scheduleRefresh: () => void;
 
+  private treeFrame = 0;
+  private treeRetry = 0;
+  private retryDelay = 250;
+
   private readonly linkSources = new WeakMap<HTMLElement, string>();
   private readonly knownStickers = new WeakMap<TFile, string>();
 
   async onload(): Promise<void> {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
-    this.scheduleRefresh = debounce(() => this.refreshAll(), 100, true) as () => void;
+    const refresh = debounce(() => this.refreshAll(), 100, true);
+    this.scheduleRefresh = refresh;
+    this.register(() => refresh.cancel());
 
     this.addSettingTab(new NoteStickersSettingTab(this.app, this));
     this.registerEditorExtension(buildStickerExtension(this));
@@ -90,6 +96,9 @@ export default class NoteStickersPlugin extends Plugin {
 
   onunload(): void {
     this.domObserver?.disconnect();
+    window.cancelAnimationFrame(this.treeFrame);
+    window.clearTimeout(this.treeRetry);
+    this.scheduleRefresh = () => {};
     this.app.workspace.containerEl
       .querySelectorAll(
         ".note-stickers-title-button, .note-stickers-fallback-title, .note-stickers-link-icon, .note-stickers-file-icon, .note-stickers-tab-icon",
@@ -115,6 +124,16 @@ export default class NoteStickersPlugin extends Plugin {
 
   private observeDom(): void {
     this.domObserver = new MutationObserver((records) => {
+      if (!this.treeFrame && records.some(record =>
+        (record.target instanceof Element && record.target.closest(".mk-path-tree")) ||
+        Array.from(record.addedNodes).some(node => node instanceof Element &&
+          (node.matches(".mk-path-tree") || node.querySelector(".mk-path-tree")))
+      )) {
+        this.treeFrame = window.requestAnimationFrame(() => {
+          this.treeFrame = 0;
+          this.refreshMakeTree();
+        });
+      }
       const relevant = records.some((record) => {
         const target = record.target instanceof Element ? record.target : null;
         if (target?.closest(".mk-path-tree")) {
@@ -305,20 +324,52 @@ export default class NoteStickersPlugin extends Plugin {
         renderSticker(this.app, icon, value);
       });
 
-    workspace
+    this.refreshMakeTree();
+  }
+
+  private refreshMakeTree(): void {
+    let waitingForAssets = false;
+    this.app.workspace.containerEl
       .querySelectorAll<HTMLElement>(".mk-path-tree .mk-tree-item[data-path]")
       .forEach((title) => {
-        const value = getMakePathSticker(this.app, title.dataset.path ?? "");
+        const path = title.dataset.path ?? "";
+        const file = this.app.vault.getAbstractFileByPath(path);
+        const value = getMakePathSticker(this.app, path) ||
+          (file instanceof TFile ? getFileSticker(this.app, file, this.getPropertyName()) : "");
         if (!value.startsWith("note-stickers//")) {
           return;
         }
         const icon =
           title.querySelector<HTMLElement>(":scope > .mk-path-icon > button") ??
           title.querySelector<HTMLElement>(":scope > .mk-path-icon");
-        if (icon) {
-          renderSticker(this.app, icon, value);
+        if (!icon) return;
+        const image = icon.firstElementChild;
+        if (icon.childNodes.length === 1 && image?.tagName === "IMG" &&
+            image.getAttribute("data-note-stickers-image") === value) return;
+        const source = getMakeImageSource(this.app, value);
+        if (!source) {
+          waitingForAssets = true;
+          return;
         }
+
+        const replacement = icon.ownerDocument.createElement("img");
+        replacement.dataset.noteStickersImage = value;
+        replacement.src = source;
+        replacement.alt = "";
+        replacement.draggable = false;
+        icon.replaceChildren(replacement);
       });
+    if (waitingForAssets && !this.treeRetry && this.retryDelay <= 16000) {
+      this.treeRetry = window.setTimeout(() => {
+        this.treeRetry = 0;
+        this.refreshMakeTree();
+      }, this.retryDelay);
+      this.retryDelay *= 2;
+    } else if (!waitingForAssets) {
+      window.clearTimeout(this.treeRetry);
+      this.treeRetry = 0;
+      this.retryDelay = 250;
+    }
   }
 
   private refreshTabs(): void {
@@ -329,7 +380,10 @@ export default class NoteStickersPlugin extends Plugin {
       }
       const file = leaf.view instanceof MarkdownView ? leaf.view.file : null;
       const value = file ? getFileSticker(this.app, file, this.getPropertyName()) : "";
-      let icon = title.querySelector<HTMLElement>(":scope > .note-stickers-tab-icon");
+      const header = title.parentElement;
+      if (!header) return;
+      const nativeIcon = header.querySelector<HTMLElement>(":scope > .workspace-tab-header-inner-icon");
+      let icon = header.querySelector<HTMLElement>(".note-stickers-tab-icon");
       if (!this.settings.showTabs || !value) {
         icon?.remove();
         return;
@@ -338,6 +392,10 @@ export default class NoteStickersPlugin extends Plugin {
         icon = document.createElement("span");
         icon.className = "note-stickers-tab-icon";
         icon.setAttribute("aria-hidden", "true");
+      }
+      if (nativeIcon) {
+        if (icon.nextElementSibling !== nativeIcon) nativeIcon.before(icon);
+      } else if (icon.parentElement !== title) {
         title.prepend(icon);
       }
       renderSticker(this.app, icon, value);

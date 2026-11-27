@@ -783,12 +783,17 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
   constructor() {
     super(...arguments);
     this.domObserver = null;
+    this.treeFrame = 0;
+    this.treeRetry = 0;
+    this.retryDelay = 250;
     this.linkSources = /* @__PURE__ */ new WeakMap();
     this.knownStickers = /* @__PURE__ */ new WeakMap();
   }
   async onload() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
-    this.scheduleRefresh = (0, import_obsidian6.debounce)(() => this.refreshAll(), 100, true);
+    const refresh = (0, import_obsidian6.debounce)(() => this.refreshAll(), 100, true);
+    this.scheduleRefresh = refresh;
+    this.register(() => refresh.cancel());
     this.addSettingTab(new NoteStickersSettingTab(this.app, this));
     this.registerEditorExtension(buildStickerExtension(this));
     this.registerMarkdownPostProcessor((element, context) => {
@@ -857,6 +862,10 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
   onunload() {
     var _a;
     (_a = this.domObserver) == null ? void 0 : _a.disconnect();
+    window.cancelAnimationFrame(this.treeFrame);
+    window.clearTimeout(this.treeRetry);
+    this.scheduleRefresh = () => {
+    };
     this.app.workspace.containerEl.querySelectorAll(
       ".note-stickers-title-button, .note-stickers-fallback-title, .note-stickers-link-icon, .note-stickers-file-icon, .note-stickers-tab-icon"
     ).forEach((element) => element.remove());
@@ -876,6 +885,14 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
   }
   observeDom() {
     this.domObserver = new MutationObserver((records) => {
+      if (!this.treeFrame && records.some(
+        (record) => record.target instanceof Element && record.target.closest(".mk-path-tree") || Array.from(record.addedNodes).some((node) => node instanceof Element && (node.matches(".mk-path-tree") || node.querySelector(".mk-path-tree")))
+      )) {
+        this.treeFrame = window.requestAnimationFrame(() => {
+          this.treeFrame = 0;
+          this.refreshMakeTree();
+        });
+      }
       const relevant = records.some((record) => {
         const target = record.target instanceof Element ? record.target : null;
         if (target == null ? void 0 : target.closest(".mk-path-tree")) {
@@ -1049,17 +1066,45 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
       }
       renderSticker(this.app, icon, value);
     });
-    workspace.querySelectorAll(".mk-path-tree .mk-tree-item[data-path]").forEach((title) => {
+    this.refreshMakeTree();
+  }
+  refreshMakeTree() {
+    let waitingForAssets = false;
+    this.app.workspace.containerEl.querySelectorAll(".mk-path-tree .mk-tree-item[data-path]").forEach((title) => {
       var _a, _b;
-      const value = getMakePathSticker(this.app, (_a = title.dataset.path) != null ? _a : "");
+      const path = (_a = title.dataset.path) != null ? _a : "";
+      const file = this.app.vault.getAbstractFileByPath(path);
+      const value = getMakePathSticker(this.app, path) || (file instanceof import_obsidian6.TFile ? getFileSticker(this.app, file, this.getPropertyName()) : "");
       if (!value.startsWith("note-stickers//")) {
         return;
       }
       const icon = (_b = title.querySelector(":scope > .mk-path-icon > button")) != null ? _b : title.querySelector(":scope > .mk-path-icon");
-      if (icon) {
-        renderSticker(this.app, icon, value);
+      if (!icon) return;
+      const image = icon.firstElementChild;
+      if (icon.childNodes.length === 1 && (image == null ? void 0 : image.tagName) === "IMG" && image.getAttribute("data-note-stickers-image") === value) return;
+      const source = getMakeImageSource(this.app, value);
+      if (!source) {
+        waitingForAssets = true;
+        return;
       }
+      const replacement = icon.ownerDocument.createElement("img");
+      replacement.dataset.noteStickersImage = value;
+      replacement.src = source;
+      replacement.alt = "";
+      replacement.draggable = false;
+      icon.replaceChildren(replacement);
     });
+    if (waitingForAssets && !this.treeRetry && this.retryDelay <= 16e3) {
+      this.treeRetry = window.setTimeout(() => {
+        this.treeRetry = 0;
+        this.refreshMakeTree();
+      }, this.retryDelay);
+      this.retryDelay *= 2;
+    } else if (!waitingForAssets) {
+      window.clearTimeout(this.treeRetry);
+      this.treeRetry = 0;
+      this.retryDelay = 250;
+    }
   }
   refreshTabs() {
     this.app.workspace.iterateAllLeaves((leaf) => {
@@ -1069,7 +1114,10 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
       }
       const file = leaf.view instanceof import_obsidian6.MarkdownView ? leaf.view.file : null;
       const value = file ? getFileSticker(this.app, file, this.getPropertyName()) : "";
-      let icon = title.querySelector(":scope > .note-stickers-tab-icon");
+      const header = title.parentElement;
+      if (!header) return;
+      const nativeIcon = header.querySelector(":scope > .workspace-tab-header-inner-icon");
+      let icon = header.querySelector(".note-stickers-tab-icon");
       if (!this.settings.showTabs || !value) {
         icon == null ? void 0 : icon.remove();
         return;
@@ -1078,6 +1126,10 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
         icon = document.createElement("span");
         icon.className = "note-stickers-tab-icon";
         icon.setAttribute("aria-hidden", "true");
+      }
+      if (nativeIcon) {
+        if (icon.nextElementSibling !== nativeIcon) nativeIcon.before(icon);
+      } else if (icon.parentElement !== title) {
         title.prepend(icon);
       }
       renderSticker(this.app, icon, value);
