@@ -1,0 +1,9 @@
+{
+  "id": "note-stickers",
+  "name": "Note Stickers",
+  "version": "0.4.7",
+  "minAppVersion": "1.5.8",
+  "description": "Extends MAKE.md stickers to notes, internal links, tabs, and the file explorer.",
+  "author": "1inworker1",
+  "isDesktopOnly": false
+}

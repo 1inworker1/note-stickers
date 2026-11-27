@@ -1,0 +1,237 @@
+.note-stickers-link-icon,
+.note-stickers-file-icon,
+.note-stickers-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  min-width: 1.25em;
+  height: 1.25em;
+  margin-right: 0.25em;
+  vertical-align: -0.2em;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.note-stickers-link-icon {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.note-stickers-link-icon img,
+.note-stickers-file-icon img,
+.note-stickers-tab-icon img,
+.note-stickers-title-button img,
+.note-stickers-library-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0.2em;
+}
+
+.note-stickers-link-icon svg,
+.note-stickers-file-icon svg,
+.note-stickers-tab-icon svg,
+.note-stickers-title-button svg,
+.note-stickers-library-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.note-stickers-link-icon .mk-emoji-icon-span,
+.note-stickers-file-icon .mk-emoji-icon-span,
+.note-stickers-tab-icon .mk-emoji-icon-span,
+.note-stickers-title-button .mk-emoji-icon-span,
+.note-stickers-library-icon .mk-emoji-icon-span {
+  font-size: 1em;
+  line-height: 1;
+}
+
+.note-stickers-title-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5em;
+  height: 2.5em;
+  min-height: 0;
+  margin: 0 0 0.15em;
+  padding: 0.2em;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.note-stickers-title-button:hover {
+  background: var(--background-modifier-hover);
+}
+
+.note-stickers-title-button.is-empty {
+  color: var(--text-muted);
+  opacity: 0.45;
+}
+
+.note-stickers-title-button.is-empty:hover,
+.note-stickers-title-button.is-empty:focus-visible {
+  opacity: 1;
+}
+
+.note-stickers-title-button .note-stickers-emoji {
+  font-size: 2em;
+  line-height: 1;
+}
+
+.note-stickers-library-icon .note-stickers-emoji {
+  font-size: calc(2rem * var(--note-stickers-picker-scale, 1));
+  line-height: 1;
+}
+
+.note-stickers-fallback-title {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 0.5em;
+  padding: var(--size-4-4) var(--file-margins) 0;
+  color: var(--text-normal);
+  font-size: var(--inline-title-size);
+  font-weight: var(--inline-title-weight);
+}
+
+.note-stickers-fallback-title .note-stickers-title-button {
+  margin: 0;
+}
+
+.note-stickers-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(92vw, 72rem);
+  height: min(85vh, 52rem);
+  max-height: min(85vh, 52rem);
+}
+
+.note-stickers-picker {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.note-stickers-picker-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.note-stickers-picker-tabs {
+  display: flex;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-4);
+}
+
+.note-stickers-picker-tabs button.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.note-stickers-library-controls {
+  display: flex;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-3);
+}
+
+.note-stickers-library-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.note-stickers-type-select {
+  max-width: 10rem;
+}
+
+.note-stickers-library-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(calc(3rem * var(--note-stickers-picker-scale, 1)), 1fr)
+  );
+  gap: var(--size-4-2);
+}
+
+.note-stickers-picker button.note-stickers-library-choice,
+.note-stickers-picker button.note-stickers-library-choice:hover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: auto;
+  padding: var(--size-4-1);
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.note-stickers-library-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(2rem * var(--note-stickers-picker-scale, 1));
+  height: calc(2rem * var(--note-stickers-picker-scale, 1));
+  font-size: calc(1.5rem * var(--note-stickers-picker-scale, 1));
+}
+
+.note-stickers-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-4-3);
+  margin-top: var(--size-4-3);
+}
+
+.note-stickers-page-input {
+  width: 4rem;
+  text-align: center;
+}
+
+.note-stickers-image-search {
+  width: 100%;
+  margin-bottom: var(--size-4-3);
+}
+
+.note-stickers-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+  gap: var(--size-4-2);
+}
+
+.note-stickers-image-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--size-4-1);
+  min-width: 0;
+  height: auto;
+  padding: var(--size-4-1);
+}
+
+.note-stickers-image-choice img {
+  width: 100%;
+  height: 4.5rem;
+  object-fit: cover;
+  border-radius: var(--radius-s);
+}
+
+.note-stickers-image-choice span {
+  overflow: hidden;
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-stickers-picker-empty {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  text-align: center;
+}
