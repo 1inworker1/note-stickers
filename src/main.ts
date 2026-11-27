@@ -10,6 +10,9 @@ export default class NoteStickersPlugin extends Plugin {
   private domObserver: MutationObserver | null = null;
   private scheduleRefresh: () => void;
 
+  private readonly linkSources = new WeakMap<HTMLElement, string>();
+  private readonly knownStickers = new WeakMap<TFile, string>();
+
   async onload(): Promise<void> {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
     this.scheduleRefresh = debounce(() => this.refreshAll(), 100, true) as () => void;
@@ -17,6 +20,7 @@ export default class NoteStickersPlugin extends Plugin {
     this.addSettingTab(new NoteStickersSettingTab(this.app, this));
     this.registerEditorExtension(buildStickerExtension(this));
     this.registerMarkdownPostProcessor((element, context) => {
+      this.linkSources.set(element, context.sourcePath);
       this.decorateLinks(element, context.sourcePath);
     });
 
@@ -52,8 +56,28 @@ export default class NoteStickersPlugin extends Plugin {
       },
     });
 
-    this.registerEvent(this.app.metadataCache.on("changed", this.scheduleRefresh));
-    this.registerEvent(this.app.metadataCache.on("resolved", this.scheduleRefresh));
+    this.registerEvent(this.app.metadataCache.on("changed", (file) => {
+      const value = getFileSticker(this.app, file, this.getPropertyName());
+      if (this.knownStickers.get(file) !== value) {
+        this.knownStickers.set(file, value);
+        this.scheduleRefresh();
+      }
+    }));
+    // Resolve newly created and renamed link targets after Obsidian updates its index.
+    let linksNeedRefresh = true;
+    const markLinksChanged = () => {
+      linksNeedRefresh = true;
+      this.scheduleRefresh();
+    };
+    this.registerEvent(this.app.vault.on("create", markLinksChanged));
+    this.registerEvent(this.app.vault.on("rename", markLinksChanged));
+    this.registerEvent(this.app.vault.on("delete", markLinksChanged));
+    this.registerEvent(this.app.metadataCache.on("resolved", () => {
+      if (linksNeedRefresh) {
+        linksNeedRefresh = false;
+        this.scheduleRefresh();
+      }
+    }));
     this.registerEvent(this.app.workspace.on("layout-change", this.scheduleRefresh));
     this.registerEvent(this.app.workspace.on("active-leaf-change", this.scheduleRefresh));
     this.registerEvent(this.app.workspace.on("file-open", this.scheduleRefresh));
@@ -170,7 +194,7 @@ export default class NoteStickersPlugin extends Plugin {
       if (button) {
         this.updateTitleButton(button, view);
       }
-      const title = row.querySelector<HTMLElement>("span");
+      const title = row.querySelector<HTMLElement>(":scope > span");
       if (title) {
         title.textContent = file.basename;
       }
@@ -200,7 +224,16 @@ export default class NoteStickersPlugin extends Plugin {
   private decorateLinks(root: HTMLElement, sourcePath: string): void {
     root.querySelectorAll<HTMLAnchorElement>("a.internal-link").forEach((link) => {
       const href = link.getAttribute("data-href") || link.getAttribute("href") || "";
-      const file = href ? resolveInternalLink(this.app, href, sourcePath) : null;
+      let linkSource = sourcePath;
+      for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+        const source = this.linkSources.get(parent);
+        if (source !== undefined) {
+          linkSource = source;
+          break;
+        }
+        if (parent === root) break;
+      }
+      const file = href ? resolveInternalLink(this.app, href, linkSource) : null;
       let icon = link.querySelector<HTMLElement>(":scope > .note-stickers-link-icon");
 
       if (!this.settings.showLinks || !file) {

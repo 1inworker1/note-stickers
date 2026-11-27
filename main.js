@@ -123,7 +123,15 @@ async function preloadMakeSticker(app, value) {
     return false;
   }
 }
-async function registerMakeImage(app, filename, data) {
+var pendingImport = Promise.resolve();
+function registerMakeImage(app, filename, data) {
+  const result = pendingImport.then(() => importImage(app, filename, data));
+  pendingImport = result.then(() => {
+  }, () => {
+  });
+  return result;
+}
+async function importImage(app, filename, data) {
   var _a, _b, _c, _d, _e, _f;
   const assets = (_a = getMakeSuperstate(app)) == null ? void 0 : _a.assets;
   if (!assets) {
@@ -131,16 +139,17 @@ async function registerMakeImage(app, filename, data) {
   }
   const safeName = filename.replace(/[\\/:*?"<>|]/g, "-");
   await ensureFolder(app, CUSTOM_SET_PATH);
-  const path = await availablePath(app, CUSTOM_SET_PATH, safeName);
+  const existing = (_c = (_b = assets.getAsset) == null ? void 0 : _b.call(assets, CUSTOM_SET_ID)) != null ? _c : null;
+  const icons = [...(_d = existing == null ? void 0 : existing.icons) != null ? _d : []];
+  const usedIds = new Set(icons.map(
+    (icon) => typeof icon === "string" ? icon.replace(/\.[^.]+$/, "") : icon.id || icon.name
+  ));
+  const path = await availablePath(app, CUSTOM_SET_PATH, safeName, usedIds);
   await app.vault.adapter.writeBinary(path, data);
-  const createdName = (_b = path.split("/").pop()) != null ? _b : safeName;
+  const createdName = (_e = path.split("/").pop()) != null ? _e : safeName;
   const dot = createdName.lastIndexOf(".");
   const iconId = dot > 0 ? createdName.slice(0, dot) : createdName;
-  const existing = (_d = (_c = assets.getAsset) == null ? void 0 : _c.call(assets, CUSTOM_SET_ID)) != null ? _d : null;
-  const icons = [...(_e = existing == null ? void 0 : existing.icons) != null ? _e : []];
-  if (!icons.some((icon) => (typeof icon === "string" ? icon : icon.id || icon.name) === iconId)) {
-    icons.push({ id: iconId, name: iconId, path: createdName });
-  }
+  icons.push({ id: iconId, name: iconId, path: createdName });
   const saved = await assets.saveIconset({
     ...existing,
     id: CUSTOM_SET_ID,
@@ -156,6 +165,7 @@ async function registerMakeImage(app, filename, data) {
     modified: Date.now()
   });
   if (saved === false) {
+    await app.vault.adapter.remove(path);
     throw new Error("MAKE.md rejected the Note Stickers icon set");
   }
   await ((_f = assets.reindexAssets) == null ? void 0 : _f.call(assets));
@@ -170,7 +180,7 @@ async function ensureFolder(app, folder) {
     }
   }
 }
-async function availablePath(app, folder, filename) {
+async function availablePath(app, folder, filename, usedIds) {
   const dot = filename.lastIndexOf(".");
   const base = dot > 0 ? filename.slice(0, dot) : filename;
   const extension = dot > 0 ? filename.slice(dot) : "";
@@ -178,7 +188,7 @@ async function availablePath(app, folder, filename) {
   while (true) {
     const suffix = index ? `-${index}` : "";
     const path = (0, import_obsidian.normalizePath)(`${folder}/${base}${suffix}${extension}`);
-    if (!await app.vault.adapter.exists(path)) {
+    if (!usedIds.has(base + suffix) && !await app.vault.adapter.exists(path)) {
       return path;
     }
     index += 1;
@@ -773,6 +783,8 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
   constructor() {
     super(...arguments);
     this.domObserver = null;
+    this.linkSources = /* @__PURE__ */ new WeakMap();
+    this.knownStickers = /* @__PURE__ */ new WeakMap();
   }
   async onload() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
@@ -780,6 +792,7 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
     this.addSettingTab(new NoteStickersSettingTab(this.app, this));
     this.registerEditorExtension(buildStickerExtension(this));
     this.registerMarkdownPostProcessor((element, context) => {
+      this.linkSources.set(element, context.sourcePath);
       this.decorateLinks(element, context.sourcePath);
     });
     this.addCommand({
@@ -812,8 +825,27 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
         return true;
       }
     });
-    this.registerEvent(this.app.metadataCache.on("changed", this.scheduleRefresh));
-    this.registerEvent(this.app.metadataCache.on("resolved", this.scheduleRefresh));
+    this.registerEvent(this.app.metadataCache.on("changed", (file) => {
+      const value = getFileSticker(this.app, file, this.getPropertyName());
+      if (this.knownStickers.get(file) !== value) {
+        this.knownStickers.set(file, value);
+        this.scheduleRefresh();
+      }
+    }));
+    let linksNeedRefresh = true;
+    const markLinksChanged = () => {
+      linksNeedRefresh = true;
+      this.scheduleRefresh();
+    };
+    this.registerEvent(this.app.vault.on("create", markLinksChanged));
+    this.registerEvent(this.app.vault.on("rename", markLinksChanged));
+    this.registerEvent(this.app.vault.on("delete", markLinksChanged));
+    this.registerEvent(this.app.metadataCache.on("resolved", () => {
+      if (linksNeedRefresh) {
+        linksNeedRefresh = false;
+        this.scheduleRefresh();
+      }
+    }));
     this.registerEvent(this.app.workspace.on("layout-change", this.scheduleRefresh));
     this.registerEvent(this.app.workspace.on("active-leaf-change", this.scheduleRefresh));
     this.registerEvent(this.app.workspace.on("file-open", this.scheduleRefresh));
@@ -918,7 +950,7 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
       if (button) {
         this.updateTitleButton(button, view);
       }
-      const title = row.querySelector("span");
+      const title = row.querySelector(":scope > span");
       if (title) {
         title.textContent = file.basename;
       }
@@ -946,7 +978,16 @@ var NoteStickersPlugin = class extends import_obsidian6.Plugin {
   decorateLinks(root, sourcePath) {
     root.querySelectorAll("a.internal-link").forEach((link) => {
       const href = link.getAttribute("data-href") || link.getAttribute("href") || "";
-      const file = href ? resolveInternalLink(this.app, href, sourcePath) : null;
+      let linkSource = sourcePath;
+      for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+        const source = this.linkSources.get(parent);
+        if (source !== void 0) {
+          linkSource = source;
+          break;
+        }
+        if (parent === root) break;
+      }
+      const file = href ? resolveInternalLink(this.app, href, linkSource) : null;
       let icon = link.querySelector(":scope > .note-stickers-link-icon");
       if (!this.settings.showLinks || !file) {
         icon == null ? void 0 : icon.remove();

@@ -152,7 +152,15 @@ export async function preloadMakeSticker(app: App, value: string): Promise<boole
   }
 }
 
-export async function registerMakeImage(app: App, filename: string, data: ArrayBuffer): Promise<string> {
+let pendingImport: Promise<void> = Promise.resolve();
+
+export function registerMakeImage(app: App, filename: string, data: ArrayBuffer): Promise<string> {
+  const result = pendingImport.then(() => importImage(app, filename, data));
+  pendingImport = result.then(() => {}, () => {});
+  return result;
+}
+
+async function importImage(app: App, filename: string, data: ArrayBuffer): Promise<string> {
   const assets = getMakeSuperstate(app)?.assets;
   if (!assets) {
     throw new Error("MAKE.md asset manager is unavailable");
@@ -160,17 +168,18 @@ export async function registerMakeImage(app: App, filename: string, data: ArrayB
 
   const safeName = filename.replace(/[\\/:*?"<>|]/g, "-");
   await ensureFolder(app, CUSTOM_SET_PATH);
-  const path = await availablePath(app, CUSTOM_SET_PATH, safeName);
+  const existing = assets.getAsset?.(CUSTOM_SET_ID) ?? null;
+  const icons = [...(existing?.icons ?? [])];
+  const usedIds = new Set(icons.map(icon =>
+    typeof icon === "string" ? icon.replace(/\.[^.]+$/, "") : icon.id || icon.name
+  ));
+  const path = await availablePath(app, CUSTOM_SET_PATH, safeName, usedIds);
   await app.vault.adapter.writeBinary(path, data);
 
   const createdName = path.split("/").pop() ?? safeName;
   const dot = createdName.lastIndexOf(".");
   const iconId = dot > 0 ? createdName.slice(0, dot) : createdName;
-  const existing = assets.getAsset?.(CUSTOM_SET_ID) ?? null;
-  const icons = [...(existing?.icons ?? [])];
-  if (!icons.some((icon) => (typeof icon === "string" ? icon : icon.id || icon.name) === iconId)) {
-    icons.push({ id: iconId, name: iconId, path: createdName });
-  }
+  icons.push({ id: iconId, name: iconId, path: createdName });
 
   const saved = await assets.saveIconset({
     ...existing,
@@ -187,6 +196,7 @@ export async function registerMakeImage(app: App, filename: string, data: ArrayB
     modified: Date.now(),
   });
   if (saved === false) {
+    await app.vault.adapter.remove(path);
     throw new Error("MAKE.md rejected the Note Stickers icon set");
   }
   await assets.reindexAssets?.();
@@ -203,7 +213,7 @@ async function ensureFolder(app: App, folder: string): Promise<void> {
   }
 }
 
-async function availablePath(app: App, folder: string, filename: string): Promise<string> {
+async function availablePath(app: App, folder: string, filename: string, usedIds: ReadonlySet<string | undefined>): Promise<string> {
   const dot = filename.lastIndexOf(".");
   const base = dot > 0 ? filename.slice(0, dot) : filename;
   const extension = dot > 0 ? filename.slice(dot) : "";
@@ -211,7 +221,7 @@ async function availablePath(app: App, folder: string, filename: string): Promis
   while (true) {
     const suffix = index ? `-${index}` : "";
     const path = normalizePath(`${folder}/${base}${suffix}${extension}`);
-    if (!(await app.vault.adapter.exists(path))) {
+    if (!usedIds.has(base + suffix) && !(await app.vault.adapter.exists(path))) {
       return path;
     }
     index += 1;
